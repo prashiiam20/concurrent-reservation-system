@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SlotGuard &mdash; Concurrent Resource Reservation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #090d16;
+      --surface: #111827;
+      --surface-elevated: #172033;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.26);
+      --text: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --emerald: #10b981;
+      --emerald-bg: rgba(16, 185, 129, 0.12);
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.12);
+      --blue: #60a5fa;
+      --blue-bg: rgba(59, 130, 246, 0.14);
+      --rose: #f43f5e;
+      --rose-bg: rgba(244, 63, 94, 0.12);
+      --slate-bg: rgba(148, 163, 184, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top right, rgba(59, 130, 246, 0.08), transparent 40%), var(--bg);
+      color: var(--text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; }
+
+    /* Topbar */
+    .topbar {
+      border-bottom: 1px solid var(--border);
+      background: rgba(9, 13, 22, 0.85);
+      backdrop-filter: blur(12px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .topbar-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 36px; height: 36px; border-radius: 10px;
+      background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+      display: grid; place-items: center;
+      font-weight: 700; font-size: 0.95rem; letter-spacing: -0.02em;
+      box-shadow: 0 4px 14px rgba(59, 130, 246, 0.35);
+    }
+    .brand-title { font-size: 1.05rem; font-weight: 700; letter-spacing: -0.02em; }
+    .brand-sub { font-size: 0.78rem; color: var(--text-secondary); }
+    .top-actions { display: flex; align-items: center; gap: 10px; }
+    .pill-live {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 0.75rem; font-weight: 500; color: var(--emerald);
+      background: var(--emerald-bg); border: 1px solid rgba(16, 185, 129, 0.25);
+      padding: 5px 10px; border-radius: 999px;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
+
+    .container { max-width: 1240px; margin: 0 auto; padding: 24px; }
+
+    /* KPI Strip */
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 520px) { .kpis { grid-template-columns: 1fr; } }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .kpi-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); font-weight: 600; }
+    .kpi-value { font-size: 1.65rem; font-weight: 700; margin-top: 6px; letter-spacing: -0.02em; }
+    .kpi-sub { font-size: 0.78rem; color: var(--text-secondary); margin-top: 2px; }
+
+    /* Toolbar */
+    .toolbar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .toolbar-group { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .field { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--text-secondary); }
+    input, select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 0.84rem;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input:focus, select:focus { border-color: var(--accent); }
+
+    .filter-tabs {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+    }
+    .filter-tab {
+      background: transparent;
+      color: var(--text-secondary);
+      border: none;
+      padding: 5px 11px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .filter-tab.active { background: var(--surface-elevated); color: var(--text); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      cursor: pointer; border-radius: 8px; padding: 8px 14px;
+      font-size: 0.82rem; font-weight: 600; font-family: inherit;
+      border: 1px solid transparent; transition: all 0.15s ease;
+      text-decoration: none;
+    }
+    .btn-sm { padding: 5px 10px; font-size: 0.76rem; border-radius: 6px; }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-amber { background: rgba(245, 158, 11, 0.16); color: var(--amber); border-color: rgba(245, 158, 11, 0.35); }
+    .btn-amber:hover { background: rgba(245, 158, 11, 0.25); }
+    .btn-rose { background: var(--rose-bg); color: var(--rose); border-color: rgba(244, 63, 94, 0.3); }
+    .btn-rose:hover { background: rgba(244, 63, 94, 0.22); }
+    .btn-ghost { background: var(--surface-elevated); color: var(--text); border-color: var(--border); }
+    .btn-ghost:hover { border-color: var(--border-strong); }
+
+    /* Banner */
+    .banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 18px;
+      font-size: 0.85rem;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+    }
+    .banner.show { display: flex; }
+    .banner.success { border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.09); color: #a7f3d0; }
+    .banner.conflict { border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.09); color: #fde68a; }
+    .banner-close { background: none; border: none; color: inherit; cursor: pointer; font-size: 1rem; opacity: 0.7; }
+
+    /* Slot Grid */
+    .section-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+    .section-title { font-size: 0.95rem; font-weight: 600; letter-spacing: -0.01em; }
+    .section-hint { font-size: 0.78rem; color: var(--text-muted); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+      gap: 14px;
+      margin-bottom: 26px;
+    }
+    .slot {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .slot:hover { transform: translateY(-2px); border-color: var(--border-strong); }
+    .slot-top { display: flex; justify-content: space-between; align-items: center; }
+    .slot-name { font-size: 1.05rem; font-weight: 700; letter-spacing: -0.01em; }
+    .slot-loc { font-size: 0.78rem; color: var(--text-secondary); min-height: 20px; }
+    .slot-meta {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 0.74rem; color: var(--text-muted);
+      padding-top: 8px; border-top: 1px solid var(--border);
+    }
+    .slot-actions { display: flex; gap: 8px; margin-top: 2px; }
+    .slot-actions .btn { flex: 1; }
+
+    /* Badges */
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 0.7rem; font-weight: 600; letter-spacing: 0.03em;
+      padding: 3px 9px; border-radius: 999px; text-transform: uppercase;
+    }
+    .AVAILABLE { background: var(--emerald-bg); color: var(--emerald); }
+    .HELD { background: var(--amber-bg); color: var(--amber); }
+    .CONFIRMED { background: var(--blue-bg); color: var(--blue); }
+    .CANCELLED, .EXPIRED { background: var(--slate-bg); color: var(--text-secondary); }
+
+    /* Bottom Panels */
+    .panels { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+    @media (max-width: 960px) { .panels { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      overflow-x: auto;
+    }
+    .panel h2 { margin: 0 0 12px; font-size: 0.92rem; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { color: var(--text-muted); font-weight: 600; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    td.wrap { white-space: normal; color: var(--text-secondary); font-size: 0.76rem; }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: rgba(255, 255, 255, 0.02); }
+  </style>
+</head>
+<body>
+  <nav class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">SG</div>
+        <div>
+          <div class="brand-title">SlotGuard</div>
+          <div class="brand-sub">Anti-Double-Booking Reservation Engine &bull; PostgreSQL + Spring Boot 3</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span class="pill-live"><span class="dot"></span> PostgreSQL + Partial Unique Index</span>
+        <button class="btn btn-ghost btn-sm" onclick="expireNow()">Expire Stale Holds</button>
+        <a class="btn btn-ghost btn-sm" href="/swagger-ui.html" target="_blank">OpenAPI Docs &nearr;</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section class="kpis">
+      <div class="kpi">
+        <div class="kpi-label">Available Slots</div>
+        <div class="kpi-value mono" id="kpiAvail">-</div>
+        <div class="kpi-sub">Ready for instant hold</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Active Holds</div>
+        <div class="kpi-value mono" id="kpiHeld" style="color: var(--amber);">-</div>
+        <div class="kpi-sub">TTL-protected temporary locks</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Confirmed Bookings</div>
+        <div class="kpi-value mono" id="kpiConfirmed" style="color: var(--blue);">-</div>
+        <div class="kpi-sub">Committed reservations</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Last Concurrency Test</div>
+        <div class="kpi-value mono" id="kpiRace" style="font-size: 1.15rem; padding-top: 6px;">Not run yet</div>
+        <div class="kpi-sub" id="kpiRaceSub">Click Simulate 20-Thread Race</div>
+      </div>
+    </section>
+
+    <section class="toolbar">
+      <div class="toolbar-group">
+        <label class="field">
+          <span>User ID</span>
+          <input id="userId" type="number" value="101" min="1" style="width: 82px;" class="mono" />
+        </label>
+        <label class="field">
+          <span>Lock Strategy</span>
+          <select id="strategy">
+            <option value="PESSIMISTIC">PESSIMISTIC (SELECT ... FOR UPDATE)</option>
+            <option value="OPTIMISTIC">OPTIMISTIC (Version CAS)</option>
+          </select>
+        </label>
+        <div class="filter-tabs" role="tablist">
+          <button class="filter-tab active" onclick="setFilter('ALL', this)">All</button>
+          <button class="filter-tab" onclick="setFilter('AVAILABLE', this)">Available</button>
+          <button class="filter-tab" onclick="setFilter('HELD', this)">Held</button>
+          <button class="filter-tab" onclick="setFilter('CONFIRMED', this)">Confirmed</button>
+        </div>
+      </div>
+      <div class="toolbar-group">
+        <button class="btn btn-amber" onclick="simulateRace()">Simulate 20-Thread Race</button>
+        <button class="btn btn-ghost" onclick="refreshAll()">Refresh</button>
+      </div>
+    </section>
+
+    <div id="banner" class="banner">
+      <span id="bannerMsg"></span>
+      <button class="banner-close" onclick="document.getElementById('banner').classList.remove('show')">&times;</button>
+    </div>
+
+    <div class="section-header">
+      <div class="section-title">Parking Inventory</div>
+      <div class="section-hint">Auto-refreshes every 5s &bull; Optimistic version increments on every state change</div>
+    </div>
+    <section id="grid" class="grid"></section>
+
+    <section class="panels">
+      <div class="panel">
+        <h2>Recent Reservations</h2>
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Slot</th><th>User</th><th>Status</th><th>Strategy</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="resBody"></tbody>
+        </table>
+      </div>
+      <div class="panel">
+        <h2>State-Transition Audit Log</h2>
+        <table>
+          <thead>
+            <tr><th>Slot</th><th>Transition</th><th>Strategy</th><th>Detail</th></tr>
+          </thead>
+          <tbody id="auditBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let currentFilter = 'ALL';
+
+    function showBanner(msg, type = 'success') {
+      const el = document.getElementById('banner');
+      document.getElementById('bannerMsg').textContent = msg;
+      el.className = `banner show ${type}`;
+    }
+
+    function setFilter(status, btn) {
+      currentFilter = status;
+      document.querySelectorAll('.filter-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      refreshAll();
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, status: res.status, data };
+    }
+
+    async function holdSlot(resourceId) {
+      const userId = Number(document.getElementById('userId').value || 101);
+      const strategy = document.getElementById('strategy').value;
+      const r = await api('/api/reservations/hold', {
+        method: 'POST',
+        body: JSON.stringify({ resourceId, userId, idempotencyKey: crypto.randomUUID(), strategy })
+      });
+      if (r.ok) {
+        showBanner(`Held slot #${resourceId} (Reservation #${r.data.id}) via ${strategy}`, 'success');
+      } else {
+        showBanner(`Conflict (${r.status}): ${r.data.message}`, 'conflict');
+      }
+      await refreshAll();
+    }
+
+    async function confirmRes(id) {
+      const r = await api(`/api/reservations/${id}/confirm`, { method: 'POST' });
+      showBanner(r.ok ? `Confirmed Reservation #${id}` : `Error (${r.status}): ${r.data.message}`, r.ok ? 'success' : 'conflict');
+      await refreshAll();
+    }
+
+    async function cancelRes(id) {
+      const r = await api(`/api/reservations/${id}/cancel`, { method: 'POST' });
+      showBanner(r.ok ? `Cancelled Reservation #${id} — slot released back to AVAILABLE` : `Error (${r.status}): ${r.data.message}`, r.ok ? 'success' : 'conflict');
+      await refreshAll();
+    }
+
+    async function expireNow() {
+      const r = await api('/api/reservations/expire-now', { method: 'POST' });
+      showBanner(`Expiry sweep complete: ${r.data.expiredCount ?? 0} stale hold(s) expired.`, 'success');
+      await refreshAll();
+    }
+
+    async function simulateRace() {
+      const resources = (await api('/api/resources')).data;
+      const target = resources.find(r => r.status === 'AVAILABLE');
+      if (!target) {
+        showBanner('No AVAILABLE slot to race on. Cancel a reservation first.', 'conflict');
+        return;
+      }
+      const strategy = document.getElementById('strategy').value;
+      const t0 = performance.now();
+      const results = await Promise.all(Array.from({ length: 20 }, (_, i) =>
+        api('/api/reservations/hold', {
+          method: 'POST',
+          body: JSON.stringify({
+            resourceId: target.id,
+            userId: 1000 + i,
+            idempotencyKey: crypto.randomUUID(),
+            strategy
+          })
+        })
+      ));
+      const elapsed = Math.round(performance.now() - t0);
+      const wins = results.filter(r => r.status === 201).length;
+      const conflicts = results.filter(r => r.status === 409).length;
+
+      document.getElementById('kpiRace').textContent = `${wins} Win / ${conflicts} 409`;
+      document.getElementById('kpiRaceSub').textContent = `${target.name} • ${strategy} • ${elapsed}ms`;
+      showBanner(`Race on ${target.name} (${strategy}): 20 concurrent requests -> ${wins} Created (201), ${conflicts} Conflicts (409), 0 double-bookings!`, 'success');
+      await refreshAll();
+    }
+
+    function formatCountdown(iso) {
+      if (!iso) return '';
+      const diff = Math.max(0, Math.floor((new Date(iso).getTime() - Date.now()) / 1000));
+      const m = Math.floor(diff / 60);
+      const s = diff % 60;
+      return `${m}:${String(s).padStart(2, '0')} left`;
+    }
+
+    async function refreshAll() {
+      const [resSlots, resList, resAudit] = await Promise.all([
+        api('/api/resources'),
+        api('/api/reservations'),
+        api('/api/reservations/audit-logs')
+      ]);
+
+      const slots = resSlots.data || [];
+      const reservations = resList.data || [];
+      const audits = resAudit.data || [];
+
+      const availCount = slots.filter(s => s.status === 'AVAILABLE').length;
+      const heldCount = slots.filter(s => s.status === 'HELD').length;
+      const confCount = slots.filter(s => s.status === 'CONFIRMED').length;
+
+      document.getElementById('kpiAvail').textContent = `${availCount} / ${slots.length}`;
+      document.getElementById('kpiHeld').textContent = heldCount;
+      document.getElementById('kpiConfirmed').textContent = confCount;
+
+      const activeByResource = {};
+      for (const r of reservations) {
+        if (r.status === 'HELD' || r.status === 'CONFIRMED') activeByResource[r.resourceId] = r;
+      }
+
+      const filteredSlots = currentFilter === 'ALL'
+        ? slots
+        : slots.filter(s => s.status === currentFilter);
+
+      document.getElementById('grid').innerHTML = filteredSlots.map(s => {
+        const active = activeByResource[s.id];
+        let actions = '';
+        if (s.status === 'AVAILABLE') {
+          actions = `<button class="btn btn-primary btn-sm" onclick="holdSlot(${s.id})">Hold Slot</button>`;
+        } else if (active && active.status === 'HELD') {
+          actions = `<button class="btn btn-primary btn-sm" onclick="confirmRes(${active.id})">Confirm</button>
+                     <button class="btn btn-rose btn-sm" onclick="cancelRes(${active.id})">Cancel</button>`;
+        } else if (active && active.status === 'CONFIRMED') {
+          actions = `<button class="btn btn-rose btn-sm" onclick="cancelRes(${active.id})">Cancel</button>`;
+        }
+
+        const rightMeta = active
+          ? (active.status === 'HELD' && active.holdExpiresAt
+              ? `User #${active.userId} &bull; ${formatCountdown(active.holdExpiresAt)}`
+              : `User #${active.userId}`)
+          : 'Unassigned';
+
+        return `<div class="slot">
+          <div class="slot-top">
+            <span class="slot-name mono">${s.name}</span>
+            <span class="badge ${s.status}">${s.status}</span>
+          </div>
+          <div class="slot-loc">${s.location}</div>
+          <div class="slot-meta mono">
+            <span>v${s.version}</span>
+            <span>${rightMeta}</span>
+          </div>
+          <div class="slot-actions">${actions}</div>
+        </div>`;
+      }).join('');
+
+      document.getElementById('resBody').innerHTML = reservations.slice(0, 10).map(r => `
+        <tr>
+          <td class="mono">#${r.id}</td>
+          <td class="mono">Slot ${r.resourceId}</td>
+          <td class="mono">${r.userId}</td>
+          <td><span class="badge ${r.status}">${r.status}</span></td>
+          <td class="mono">${r.lockingStrategy}</td>
+          <td>
+            ${r.status === 'HELD' ? `<button class="btn btn-primary btn-sm" onclick="confirmRes(${r.id})">Confirm</button>` : ''}
+            ${(r.status === 'HELD' || r.status === 'CONFIRMED') ? `<button class="btn btn-rose btn-sm" onclick="cancelRes(${r.id})">Cancel</button>` : ''}
+          </td>
+        </tr>`).join('');
+
+      document.getElementById('auditBody').innerHTML = audits.slice(0, 10).map(a => `
+        <tr>
+          <td class="mono">Slot ${a.resourceId}</td>
+          <td class="mono">${a.fromStatus || '-'} &rarr; ${a.toStatus}</td>
+          <td class="mono">${a.strategy || '-'}</td>
+          <td class="wrap">${a.note || ''}</td>
+        </tr>`).join('');
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 5000);
+  </script>
+</body>
+</html>

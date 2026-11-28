@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: concurrent-reservation-system
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/reservation_db}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD:postgres}
+    hikari:
+      maximum-pool-size: 30
+      minimum-idle: 5
+      connection-timeout: 10000
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+reservation:
+  hold-ttl-seconds: ${RESERVATION_HOLD_TTL_SECONDS:300}
+  expiry-poll-ms: ${RESERVATION_EXPIRY_POLL_MS:10000}
+  optimistic-max-retries: 3
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
